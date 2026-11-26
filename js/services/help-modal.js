@@ -88,14 +88,69 @@ export class HelpModalManager {
       btnNarrarGuia.addEventListener("click", () => this.narrarGuiaAyuda());
     }
 
-    // Pestañas
-    const tabVoice = document.getElementById("tab-btn-voice");
-    const tabKeys = document.getElementById("tab-btn-keys");
-    const tabQuestions = document.getElementById("tab-btn-questions");
+    // Botón colapsar / desplegar guía interactiva
+    const btnToggleGuide = document.getElementById("btn-toggle-guide-collapse");
+    const guideContent = document.getElementById("help-guide-content");
+    if (btnToggleGuide && guideContent) {
+      btnToggleGuide.addEventListener("click", () => {
+        const isCollapsed = guideContent.style.display === "none";
+        guideContent.style.display = isCollapsed ? "block" : "none";
+        btnToggleGuide.setAttribute("aria-expanded", String(isCollapsed));
+        const icon = btnToggleGuide.querySelector(".guide-toggle-icon");
+        if (icon) icon.textContent = isCollapsed ? "▼" : "▶";
+        const label = btnToggleGuide.querySelector("span:last-child");
+        if (label) {
+          label.innerHTML = isCollapsed
+            ? "🗣️ <strong>Guía Rápida</strong> (Toca para ocultar)"
+            : "🗣️ <strong>Guía Rápida</strong> (Toca para expandir)";
+        }
+        accessibilityManager.playEarcon("nav");
 
-    if (tabVoice) tabVoice.addEventListener("click", () => this.switchTab("voice", true));
-    if (tabKeys) tabKeys.addEventListener("click", () => this.switchTab("keys", true));
-    if (tabQuestions) tabQuestions.addEventListener("click", () => this.switchTab("questions", true));
+        if (isCollapsed) {
+          const textoGuiaDesplegada = "Guía rápida desplegada: ¿Cómo desea interactuar? Puede decir 'comandos de voz', 'atajos de teclado', o formular una pregunta directa como '¿cómo dicto mi código?' o '¿cómo cierro sesión?'. Use la tecla Tabulador para recorrer cada botón y escuchar su descripción, o use la voz para seleccionar.";
+          speechSynthesisManager.speak(textoGuiaDesplegada, true);
+          accessibilityManager.announcePolite(textoGuiaDesplegada);
+        } else {
+          accessibilityManager.announcePolite("Guía rápida cerrada.");
+        }
+      });
+    }
+
+    // Pestañas accesibles con soporte de Tabulador, Enter, Espacio y Flechas
+    const tabList = [
+      { id: "tab-btn-voice", key: "voice" },
+      { id: "tab-btn-keys", key: "keys" },
+      { id: "tab-btn-questions", key: "questions" }
+    ];
+
+    tabList.forEach(({ id, key }, idx) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener("click", () => this.switchTab(key, true));
+        btn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            this.switchTab(key, true);
+          } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+            e.preventDefault();
+            const nextIdx = (idx + 1) % tabList.length;
+            const nextBtn = document.getElementById(tabList[nextIdx].id);
+            if (nextBtn) {
+              nextBtn.focus();
+              this.switchTab(tabList[nextIdx].key, true);
+            }
+          } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const prevIdx = (idx - 1 + tabList.length) % tabList.length;
+            const prevBtn = document.getElementById(tabList[prevIdx].id);
+            if (prevBtn) {
+              prevBtn.focus();
+              this.switchTab(tabList[prevIdx].key, true);
+            }
+          }
+        });
+      }
+    });
 
     // Clic fuera del diálogo (en el backdrop) para cerrar
     this.modalEl.addEventListener("click", (e) => {
@@ -112,12 +167,16 @@ export class HelpModalManager {
       });
     });
 
-    // Delegación de botones de prueba dentro del modal
-    this.modalEl.querySelectorAll("[data-speak-command]").forEach(btn => {
-      btn.addEventListener("click", (e) => {
-        const textToSpeak = e.currentTarget.getAttribute("data-speak-command");
-        speechSynthesisManager.speak(textToSpeak, true);
-      });
+    // Delegación robusta para todos los botones de audio data-speak-command
+    this.modalEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-speak-command]");
+      if (btn) {
+        const textToSpeak = btn.getAttribute("data-speak-command");
+        if (textToSpeak) {
+          accessibilityManager.playEarcon("nav");
+          speechSynthesisManager.speak(textToSpeak, true);
+        }
+      }
     });
 
     // Atrapamiento de foco accesible por teclado dentro del modal
@@ -226,7 +285,7 @@ export class HelpModalManager {
       if (btn) {
         btn.classList.toggle("active", isCurrent);
         btn.setAttribute("aria-selected", isCurrent ? "true" : "false");
-        btn.setAttribute("tabindex", isCurrent ? "0" : "-1");
+        btn.setAttribute("tabindex", "0");
       }
       if (panel) {
         panel.style.display = isCurrent ? "block" : "none";
@@ -248,7 +307,7 @@ export class HelpModalManager {
   }
 
   narrarGuiaAyuda() {
-    const speechText = "Centro de ayuda interactivo UTP. ¿Desea consultar los comandos de voz o los atajos de teclado? También puede formularme una pregunta por voz, por ejemplo: ¿cómo dicto mi código?, ¿cómo selecciono un curso?, o ¿cómo cierro sesión? Diga 'cerrar ayuda' para volver.";
+    const speechText = "Centro de ayuda interactivo UTP. Guía rápida de orientación: Esta ventana contiene tres pestañas principales: Comandos de Voz, Atajos de Teclado, y Pregúntale al Asistente. Puede desplazarse con la tecla Tabulador para escuchar qué hace cada botón y presionar Enter para activarlo. También puede interactuar por voz diciendo 'comandos de voz', 'atajos de teclado', o formular preguntas directas como '¿cómo dicto mi código?' o '¿cómo selecciono un curso?'. Presione Escape o diga 'cerrar ayuda' para volver al sistema.";
     speechSynthesisManager.speak(speechText, true);
     accessibilityManager.announceAssertive(speechText);
   }

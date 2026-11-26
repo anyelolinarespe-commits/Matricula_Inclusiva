@@ -36,12 +36,13 @@ export function deletrearCodigoParaVoz(codigo) {
 }
 
 export class LoginView {
-  constructor(container, onLoginSuccess) {
+  constructor(container, onLoginSuccess, isFromLogout = false) {
     this.container = container;
     this.onLoginSuccess = onLoginSuccess;
     this.codigoValue = "";
     this.passwordValue = "";
     this.pinRequested = false;
+    this.haReproducidoBienvenida = isFromLogout;
   }
 
   render() {
@@ -49,19 +50,18 @@ export class LoginView {
       <section class="login-section" aria-labelledby="login-heading">
         <h1 id="login-heading" class="sr-only">Portal de Acceso Accesible UTP</h1>
 
-        <!-- Banner auditivo y visual de bienvenida -->
-        <div class="welcome-audio-banner" role="region" aria-label="Bienvenida del Asistente">
+        <!-- Banner auditivo y visual de bienvenida y explicación del sistema -->
+        <div class="welcome-audio-banner" role="region" aria-label="Bienvenida y Explicación del Programa">
           <div>
             <div class="welcome-banner-text">
-              <span aria-hidden="true">🎙️</span> <strong>Bienvenido al portal de matrícula accesible UTP.</strong>
-              El asistente por voz está listo. Dicte su código o use el teclado.
+              <span aria-hidden="true">🎙️</span> <strong>Bienvenido al Sistema de Matrícula Accesible UTP</strong>
             </div>
             <p style="font-size: var(--font-sm); margin-top: 0.25rem; color: var(--text-secondary);">
-              Atajos: Presione <kbd>Enter</kbd> para ingresar, <kbd>Esc</kbd> para cancelar audio o <kbd>Alt + M</kbd> para alternar el micrófono.
+              Plataforma guiada por voz y teclado. Dicte su código o use el teclado y presione <kbd>Enter</kbd> para acceder.
             </p>
           </div>
-          <button type="button" id="btn-play-welcome" class="btn-util btn-contrast-toggle" aria-label="Escuchar instrucciones de bienvenida por voz">
-            <span aria-hidden="true">🔊</span> <span>Escuchar Instrucciones</span>
+          <button type="button" id="btn-play-welcome" class="btn-util btn-contrast-toggle" aria-label="Escuchar explicación completa de cómo funciona el programa por voz" title="Escuchar cómo funciona el programa">
+            <span aria-hidden="true">🔊</span> <span>Explicar Programa</span>
           </button>
         </div>
 
@@ -196,6 +196,14 @@ export class LoginView {
             <ul class="command-list" role="list">
               <li class="command-item">
                 <div>
+                  <span class="command-trigger-badge">"explicar programa"</span>
+                  <div style="font-size: var(--font-sm); margin-top: 0.2rem;">Narra cómo funciona el sistema</div>
+                </div>
+                <button type="button" class="btn-test-command" data-exec="explicar" aria-label="Probar comando explicar programa" data-descripcion="Botón Probar: narra la explicación completa de cómo funciona el sistema">Probar</button>
+              </li>
+
+              <li class="command-item">
+                <div>
                   <span class="command-trigger-badge">"dictar código"</span>
                   <div style="font-size: var(--font-sm); margin-top: 0.2rem;">Rellena el código de estudiante</div>
                 </div>
@@ -256,12 +264,63 @@ export class LoginView {
     `;
 
     this.bindEvents();
-    // No reproducir bucle automático; el usuario solicita la voz con el botón o teclado
+    // Iniciar automáticamente la narración de bienvenida y explicación del programa
+    this.iniciarBienvenidaAutomatica();
   }
 
-  playAutoWelcome() {
-    const welcomeMsg = "Portal de matrícula UTP. Dicte su código de estudiante o presione Enter para acceder.";
-    speechSynthesisManager.speak(welcomeMsg, true);
+  /**
+   * Narrar la explicación completa de cómo funciona el programa (inicio accesible)
+   */
+  narrarExplicacionInicial(esManual = false) {
+    const explicacion = "Bienvenido al Sistema de Matrícula Accesible de la Universidad Tecnológica del Perú. Este programa le permite consultar y matricular sus asignaturas de forma autónoma mediante comandos de voz o el teclado. Para iniciar, dicte su código de estudiante o ingréselo en pantalla y presione Enter. Puede decir 'ayuda' en cualquier momento para conocer todos los comandos disponibles, o presionar la tecla Escape para detener la narración.";
+
+    speechSynthesisManager.speak(explicacion, true);
+    accessibilityManager.announcePolite(explicacion);
+
+    const btnPlayWelcome = document.getElementById("btn-play-welcome");
+    if (btnPlayWelcome) {
+      btnPlayWelcome.classList.add("active");
+      const spanLabel = btnPlayWelcome.querySelector("span:last-child");
+      if (spanLabel) spanLabel.textContent = "Explicando...";
+      setTimeout(() => {
+        btnPlayWelcome.classList.remove("active");
+        if (spanLabel) spanLabel.textContent = "Explicar Programa";
+      }, 8500);
+    }
+  }
+
+  /**
+   * Dispara la narración inicial automáticamente al ingresar a la página,
+   * con escucha resiliente del primer gesto por restricciones de autoplay en navegadores.
+   */
+  iniciarBienvenidaAutomatica() {
+    if (this.haReproducidoBienvenida) return;
+
+    let reproducido = false;
+
+    const ejecutar = () => {
+      if (reproducido || this.haReproducidoBienvenida) return;
+      reproducido = true;
+      this.haReproducidoBienvenida = true;
+      this.narrarExplicacionInicial();
+      window.removeEventListener("pointerdown", triggerOnGesture, true);
+      window.removeEventListener("keydown", triggerOnGesture, true);
+      window.removeEventListener("touchstart", triggerOnGesture, true);
+    };
+
+    const triggerOnGesture = () => {
+      ejecutar();
+    };
+
+    // Disparador resiliente ante políticas estrictas de autoplay
+    window.addEventListener("pointerdown", triggerOnGesture, { once: true, capture: true });
+    window.addEventListener("keydown", triggerOnGesture, { once: true, capture: true });
+    window.addEventListener("touchstart", triggerOnGesture, { once: true, capture: true });
+
+    // Intento proactivo automático tras 650ms al cargar el DOM y voces
+    setTimeout(() => {
+      ejecutar();
+    }, 650);
   }
 
   bindEvents() {
@@ -272,7 +331,7 @@ export class LoginView {
     const btnRequestPin = document.getElementById("btn-request-pin");
 
     btnPlayWelcome.addEventListener("click", () => {
-      this.playAutoWelcome();
+      this.narrarExplicacionInicial(true);
     });
 
     btnVoiceCode.addEventListener("click", () => {
@@ -491,11 +550,15 @@ export class LoginView {
           true
         );
       }
+    } else if (action === "EXPLICAR_PROGRAMA") {
+      this.narrarExplicacionInicial(true);
     }
   }
 
   executeCommand(action) {
-    if (action === "dictar") {
+    if (action === "explicar") {
+      this.narrarExplicacionInicial(true);
+    } else if (action === "dictar") {
       const inputCodigo = document.getElementById("input-codigo");
       if (inputCodigo) accessibilityManager.setFocus(inputCodigo, true);
       speechRecognitionManager.start();

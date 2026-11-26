@@ -17,6 +17,25 @@ class SpeechSynthesisManager {
     this.recognitionController = null;
     this.activeUtterances = new Set();
 
+    // Opciones de velocidad de narración (WCAG 2.1 AAA: Control de ritmo de habla)
+    this.speedOptions = [
+      { rate: 0.8, label: "Lenta", shortLabel: "0.8x", icon: "🐢" },
+      { rate: 1.0, label: "Normal", shortLabel: "1.0x", icon: "⚡" },
+      { rate: 1.25, label: "Rápida", shortLabel: "1.25x", icon: "🚀" },
+      { rate: 1.5, label: "Muy Rápida", shortLabel: "1.5x", icon: "🔥" },
+      { rate: 2.0, label: "Máxima (2x)", shortLabel: "2.0x", icon: "⚡⚡" }
+    ];
+
+    let savedSpeed = 1.0;
+    try {
+      const stored = localStorage.getItem("utp_voice_speed");
+      if (stored) savedSpeed = parseFloat(stored);
+    } catch (e) {}
+
+    const matchedIndex = this.speedOptions.findIndex(o => Math.abs(o.rate - savedSpeed) < 0.05);
+    this.currentSpeedIndex = matchedIndex >= 0 ? matchedIndex : 1;
+    this.playbackRate = this.speedOptions[this.currentSpeedIndex].rate;
+
     this.initVoices();
   }
 
@@ -64,8 +83,26 @@ class SpeechSynthesisManager {
       return;
     }
 
+    // Descongelar el motor de voz de Chrome si se quedó en pausa
+    if (this.synth.paused) {
+      try { this.synth.resume(); } catch (e) {}
+    }
+
     if (interrupt) {
       this.cancelImmediate();
+    }
+
+    // Asegurar selección de voz actualizada en caso de carga diferida por el navegador
+    if (!this.selectedVoice && this.synth) {
+      this.voices = this.synth.getVoices();
+      if (this.voices && this.voices.length > 0) {
+        this.selectedVoice =
+          this.voices.find(v => v.lang === "es-PE") ||
+          this.voices.find(v => v.lang === "es-419") ||
+          this.voices.find(v => v.lang.startsWith("es-")) ||
+          this.voices.find(v => v.lang.includes("es")) ||
+          null;
+      }
     }
 
     this.lastSpokenText = text;
@@ -90,20 +127,23 @@ class SpeechSynthesisManager {
 
     try {
       const utterance = new SpeechSynthesisUtterance(text);
-      if (!this.activeUtterances) {
-        this.activeUtterances = new Set();
+      if (this.selectedVoice) {
+        try { utterance.voice = this.selectedVoice; } catch (e) {}
       }
-      this.activeUtterances.add(utterance);
-
-      utterance.voice = this.selectedVoice;
-      utterance.lang = this.selectedVoice ? this.selectedVoice.lang : "es-PE";
-      utterance.rate = 1.05; // Velocidad óptima de dicción en español
+      utterance.lang = "es-PE";
+      utterance.rate = (typeof this.playbackRate === "number" && this.playbackRate > 0) ? this.playbackRate : 1.0;
       utterance.pitch = 1.0;
+
+      // Mantener referencia global para evitar que el recolector de basura de Chrome corte la locución
+      window._activeSpeechUtterances = window._activeSpeechUtterances || new Set();
+      window._activeSpeechUtterances.add(utterance);
 
       utterance.onend = () => {
         this.isPausedState = false;
         this.updateAudioIndicator(false);
-        this.activeUtterances.delete(utterance);
+        if (window._activeSpeechUtterances) {
+          window._activeSpeechUtterances.delete(utterance);
+        }
         // Reactivar reconocimiento tras finalizar el habla
         if (this.recognitionController && typeof this.recognitionController.resumeAfterSpeaking === "function") {
           this.recognitionController.resumeAfterSpeaking();
@@ -114,18 +154,36 @@ class SpeechSynthesisManager {
       utterance.onerror = (e) => {
         this.isPausedState = false;
         this.updateAudioIndicator(false);
-        this.activeUtterances.delete(utterance);
+        if (window._activeSpeechUtterances) {
+          window._activeSpeechUtterances.delete(utterance);
+        }
         if (this.recognitionController && typeof this.recognitionController.resumeAfterSpeaking === "function") {
           this.recognitionController.resumeAfterSpeaking();
         }
         if (e.error !== "canceled" && e.error !== "interrupted") {
-          console.warn("Error en SpeechSynthesis:", e);
+          console.warn("Aviso en SpeechSynthesis:", e);
         }
         executeCallback();
       };
 
-      this.updateAudioIndicator(true);
-      this.synth.speak(utterance);
+      const doSpeak = () => {
+        if (!this.synth || !this.isEnabled) {
+          executeCallback();
+          return;
+        }
+        if (this.synth.paused) {
+          try { this.synth.resume(); } catch (e) {}
+        }
+        this.updateAudioIndicator(true);
+        this.synth.speak(utterance);
+      };
+
+      // Si se interrumpió audio anterior, dar 35ms para que Chrome complete el flush del buffer
+      if (interrupt) {
+        setTimeout(doSpeak, 35);
+      } else {
+        doSpeak();
+      }
     } catch (err) {
       console.warn("Error al emitir voz:", err);
       executeCallback();
@@ -170,10 +228,16 @@ class SpeechSynthesisManager {
   cancelImmediate() {
     if (!this.synth) return;
     try {
+      if (this.synth.paused) {
+        this.synth.resume();
+      }
       this.synth.cancel();
     } catch (e) {}
     if (this.activeUtterances) {
       this.activeUtterances.clear();
+    }
+    if (window._activeSpeechUtterances) {
+      window._activeSpeechUtterances.clear();
     }
     this.isPausedState = false;
     this.updateAudioIndicator(false);
@@ -200,22 +264,92 @@ class SpeechSynthesisManager {
     this.isEnabled = !this.isEnabled;
     if (!this.isEnabled) {
       this.stop();
-      accessibilityManager.announcePolite("Voz desactivada");
+      accessibilityManager.playEarcon("cancel");
+      accessibilityManager.announcePolite("Voz silenciada");
     } else {
+      if (this.synth && this.synth.paused) {
+        try { this.synth.resume(); } catch (e) {}
+      }
+      accessibilityManager.playEarcon("success");
       accessibilityManager.announcePolite("Voz activada");
       this.speak("Voz del sistema activada.", true);
     }
 
+    this.updateSpeedUI();
+    return this.isEnabled;
+  }
+
+  /**
+   * Modifica la velocidad de reproducción del habla (WCAG 2.1 AAA)
+   * @param {number|string} targetRateOrLabel
+   * @param {boolean} announce
+   */
+  setSpeed(targetRateOrLabel, announce = true) {
+    let newIndex = -1;
+    if (typeof targetRateOrLabel === "number") {
+      newIndex = this.speedOptions.findIndex(o => Math.abs(o.rate - targetRateOrLabel) < 0.05);
+      if (newIndex === -1 && targetRateOrLabel >= 0 && targetRateOrLabel < this.speedOptions.length) {
+        newIndex = targetRateOrLabel;
+      }
+    } else if (typeof targetRateOrLabel === "string") {
+      const s = targetRateOrLabel.toLowerCase();
+      newIndex = this.speedOptions.findIndex(o => o.label.toLowerCase().includes(s) || o.shortLabel.includes(s));
+    }
+
+    if (newIndex >= 0) {
+      this.currentSpeedIndex = newIndex;
+      this.playbackRate = this.speedOptions[newIndex].rate;
+      try {
+        localStorage.setItem("utp_voice_speed", this.playbackRate.toString());
+      } catch (e) {}
+      this.updateSpeedUI();
+      const current = this.speedOptions[this.currentSpeedIndex];
+      if (announce) {
+        this.speak(`Velocidad de voz ajustada a ${current.label}, ${current.shortLabel}.`, true);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Alterna secuencialmente entre las velocidades disponibles (0.8x -> 1.0x -> 1.25x -> 0.8x)
+   */
+  cycleSpeed() {
+    this.currentSpeedIndex = (this.currentSpeedIndex + 1) % this.speedOptions.length;
+    this.playbackRate = this.speedOptions[this.currentSpeedIndex].rate;
+    try {
+      localStorage.setItem("utp_voice_speed", this.playbackRate.toString());
+    } catch (e) {}
+    this.updateSpeedUI();
+    const current = this.speedOptions[this.currentSpeedIndex];
+    this.speak(`Velocidad de voz: ${current.label}, ${current.shortLabel}.`, true);
+    return current;
+  }
+
+  /**
+   * Sincroniza el estado visual del botón de voz y velocidad en la interfaz
+   */
+  updateSpeedUI() {
+    const current = this.speedOptions[this.currentSpeedIndex];
+
+    // 1. Botón de velocidad de voz en la barra inferior persistente
+    const cycleBtn = document.getElementById("btn-cycle-voice-speed");
+    if (cycleBtn) {
+      cycleBtn.setAttribute("aria-label", `Velocidad de voz actual: ${current.label} (${current.shortLabel}). Presione para alternar velocidad o use Alt + V.`);
+      cycleBtn.setAttribute("title", `Velocidad de voz: ${current.label} (${current.shortLabel}) [Alt + V]`);
+      cycleBtn.innerHTML = `<span aria-hidden="true">${current.icon}</span> <span class="voice-speed-label-full">${current.shortLabel} ${current.label}</span><span class="voice-speed-label-short">${current.shortLabel}</span>`;
+    }
+
+    // 2. Mantener estado correcto del botón silenciador
     const ttsBtn = document.getElementById("btn-toggle-tts");
     if (ttsBtn) {
       ttsBtn.setAttribute("aria-pressed", this.isEnabled ? "true" : "false");
       ttsBtn.innerHTML = this.isEnabled
-        ? `<span aria-hidden="true">🔊</span> <span>Voz: Activa</span>`
-        : `<span aria-hidden="true">🔇</span> <span>Voz: Mute</span>`;
+        ? `<span aria-hidden="true">🔊</span> <span class="tts-label-full">Voz: Activa</span><span class="tts-label-short">Voz</span>`
+        : `<span aria-hidden="true">🔇</span> <span class="tts-label-full">Voz: Mute</span><span class="tts-label-short">Mute</span>`;
       ttsBtn.classList.toggle("active", this.isEnabled);
     }
-
-    return this.isEnabled;
   }
 
   updateAudioIndicator(isSpeaking) {
@@ -226,13 +360,14 @@ class SpeechSynthesisManager {
   }
 
   /**
-   * Generar texto conciso en lenguaje natural (máximo 1 o 2 oraciones)
+   * Generar narración accesible y detallada de la composición del horario armado
+   * Narra los cursos, horarios, sección, docente, costo en créditos y el siguiente curso.
    * @param {Array} cursosMatriculados
    * @param {string|null} diaFiltro
    */
   generarNarracionHorario(cursosMatriculados, diaFiltro = null) {
     if (!cursosMatriculados || cursosMatriculados.length === 0) {
-      return "No tienes materias inscritas. Regresa a selección para añadir cursos.";
+      return "No tienes materias inscritas en tu horario armado. Regresa al catálogo para agregar cursos.";
     }
 
     const totalCreditos = cursosMatriculados.reduce((sum, c) => sum + c.creditos, 0);
@@ -244,7 +379,7 @@ class SpeechSynthesisManager {
       cursosMatriculados.forEach(c => {
         c.bloques.forEach(b => {
           if (b.dia.toLowerCase().includes(diaNorm)) {
-            cursosDelDia.push(`${c.nombre} de ${b.inicio} a ${b.fin} en ${c.aula}`);
+            cursosDelDia.push(`${c.nombre}, sección ${c.seccion}, de ${b.inicio} a ${b.fin} en aula ${c.aula} con el docente ${c.docente}`);
           }
         });
       });
@@ -253,11 +388,27 @@ class SpeechSynthesisManager {
         return `El día ${diaFiltro} no tienes clases programadas.`;
       }
 
-      return `El ${diaFiltro} tienes: ${cursosDelDia.join(". Y ") + "."}`;
+      return `El ${diaFiltro} tienes ${cursosDelDia.length} ${cursosDelDia.length === 1 ? "clase" : "clases"}: ${cursosDelDia.join(". Y ") + "."}`;
     }
 
-    // Narración global concisa
-    return `Tienes ${cursosMatriculados.length} materias con un total de ${totalCreditos} créditos. Para consultar un día específico, di por ejemplo 'qué me toca el lunes'.`;
+    // Narración detallada de la composición del horario armado
+    const partes = [];
+    partes.push(`Composición de tu horario armado: Tienes ${cursosMatriculados.length} ${cursosMatriculados.length === 1 ? "curso" : "cursos"} con un costo total de ${totalCreditos} créditos.`);
+
+    cursosMatriculados.forEach((curso, index) => {
+      let detalle = `Curso ${index + 1}: ${curso.nombre}, cuesta ${curso.creditos} créditos. Horario: ${curso.diasHorario}. Sección: ${curso.seccion}, turno ${curso.turno}. Docente: ${curso.docente}. Aula: ${curso.aula}.`;
+      
+      const siguienteCurso = cursosMatriculados[index + 1];
+      if (siguienteCurso) {
+        detalle += ` Siguiente curso: ${siguienteCurso.nombre}, que costaría ${siguienteCurso.creditos} créditos.`;
+      } else {
+        detalle += ` Este es el último curso de tu horario armado.`;
+      }
+      partes.push(detalle);
+    });
+
+    partes.push(`Total del horario: ${totalCreditos} créditos de 22 permitidos.`);
+    return partes.join(" ");
   }
 }
 

@@ -69,9 +69,22 @@ class App {
 
     if (btnToggleTts) {
       btnToggleTts.addEventListener("click", () => {
+        // Silenciar o reactivar el narrador de voz
         speechSynthesisManager.toggleEnabled();
       });
     }
+
+    // Botón de velocidad de voz en la barra persistente
+    const btnCycleVoiceSpeed = document.getElementById("btn-cycle-voice-speed");
+    if (btnCycleVoiceSpeed) {
+      btnCycleVoiceSpeed.addEventListener("click", () => {
+        // Al presionar el botón de velocidad, cicla: 0.8x -> 1.0x -> 1.25x -> 1.5x -> 2.0x
+        speechSynthesisManager.cycleSpeed();
+      });
+    }
+
+    // Inicializar visualmente botón de voz con velocidad activa
+    speechSynthesisManager.updateSpeedUI();
 
     // Botón Centro de Ayuda global
     const btnOpenHelp = document.getElementById("btn-open-help");
@@ -88,6 +101,36 @@ class App {
         this.logout();
       });
     }
+
+    // Botón alternador del panel de ajustes móviles (A- / A+ y sonido)
+    const btnToggleQuickTools = document.getElementById("btn-toggle-quick-tools");
+    const quickToolsDrawer = document.getElementById("accessibility-tools-drawer");
+    if (btnToggleQuickTools && quickToolsDrawer) {
+      btnToggleQuickTools.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isExpanded = btnToggleQuickTools.getAttribute("aria-expanded") === "true";
+        btnToggleQuickTools.setAttribute("aria-expanded", String(!isExpanded));
+        quickToolsDrawer.classList.toggle("open", !isExpanded);
+        btnToggleQuickTools.classList.toggle("active", !isExpanded);
+        accessibilityManager.playEarcon("nav");
+      });
+
+      // Cerrar al hacer clic fuera del panel en móvil
+      document.addEventListener("click", (e) => {
+        if (quickToolsDrawer.classList.contains("open") && !quickToolsDrawer.contains(e.target) && !btnToggleQuickTools.contains(e.target)) {
+          quickToolsDrawer.classList.remove("open");
+          btnToggleQuickTools.classList.remove("active");
+          btnToggleQuickTools.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+
+    // Descongelar motor de audio de Chrome en cualquier interacción del usuario
+    document.addEventListener("click", () => {
+      if (window.speechSynthesis && window.speechSynthesis.paused) {
+        try { window.speechSynthesis.resume(); } catch (e) {}
+      }
+    }, { passive: true });
   }
 
   setupGlobalKeyboardShortcuts() {
@@ -97,6 +140,17 @@ class App {
         e.preventDefault();
         window.speechSynthesis.cancel();
         speechSynthesisManager.stop();
+        const quickToolsDrawer = document.getElementById("accessibility-tools-drawer");
+        const btnToggleQuickTools = document.getElementById("btn-toggle-quick-tools");
+        if (quickToolsDrawer && quickToolsDrawer.classList.contains("open")) {
+          quickToolsDrawer.classList.remove("open");
+          if (btnToggleQuickTools) {
+            btnToggleQuickTools.classList.remove("active");
+            btnToggleQuickTools.setAttribute("aria-expanded", "false");
+            btnToggleQuickTools.focus();
+          }
+          return;
+        }
         if (this.helpModalManager && this.helpModalManager.isOpen()) {
           this.helpModalManager.close();
           return;
@@ -105,11 +159,13 @@ class App {
         return;
       }
 
-      // Ignorar ciertas teclas si el foco está en un campo de texto editable y no es un atajo con Alt
+      // Ignorar ciertas teclas si el foco está en un campo editable o botón interactivo
       const isInput = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+      const isButton = document.activeElement && (document.activeElement.tagName === "BUTTON" || document.activeElement.getAttribute("role") === "button" || document.activeElement.getAttribute("role") === "tab");
+      const isModalOpen = this.helpModalManager && this.helpModalManager.isOpen();
 
-      // Atajo Barra Espaciadora: Push-to-Talk / Alternar escucha cuando no se está escribiendo texto
-      if (e.code === "Space" && !isInput) {
+      // Atajo Barra Espaciadora: Push-to-Talk solo cuando no se está en un botón, input o modal
+      if (e.code === "Space" && !isInput && !isButton && !isModalOpen) {
         e.preventDefault();
         speechRecognitionManager.toggle();
         return;
@@ -139,6 +195,10 @@ class App {
         } else if (e.key === "c" || e.key === "C") {
           e.preventDefault();
           accessibilityManager.toggleHighContrast();
+        } else if (e.key === "v" || e.key === "V") {
+          // Atajo global para alternar velocidad de voz
+          e.preventDefault();
+          speechSynthesisManager.cycleSpeed();
         } else if (e.key === "a" || e.key === "A") {
           e.preventDefault();
           this.helpModalManager.toggle();
@@ -210,10 +270,10 @@ class App {
     accessibilityManager.playEarcon("cancel");
     accessibilityManager.announceAssertive("Sesión cerrada. Regresando a la pantalla de ingreso.");
     speechSynthesisManager.speak("Sesión cerrada exitosamente.", true);
-    this.navigateTo("login");
+    this.navigateTo("login", { fromLogout: true });
   }
 
-  navigateTo(viewName) {
+  navigateTo(viewName, options = {}) {
     this.state.currentView = viewName;
     speechRecognitionManager.setCurrentView(viewName);
 
@@ -232,7 +292,7 @@ class App {
         // Pre-cargar los dos primeros cursos de la malla del estudiante autenticado (7 créditos iniciales)
         this.state.cursosMatriculados = [CURSOS_CATALOGO[0], CURSOS_CATALOGO[1]];
         this.navigateTo("matricula");
-      });
+      }, options.fromLogout || false);
       this.activeViewInstance.render();
     } else if (viewName === "matricula") {
       this.activeViewInstance = new MatriculaView(

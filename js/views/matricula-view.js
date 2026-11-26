@@ -17,6 +17,7 @@ export class MatriculaView {
     this.onLogout = onLogout;
     this.filtroTurno = "todos"; // "todos" | "mañana" | "tarde" | "noche"
     this.conflictoActual = null;
+    this.ultimoCursoSeleccionado = null;
   }
 
   render() {
@@ -115,6 +116,55 @@ export class MatriculaView {
         </div>
 
         <!-- Disposición Principal: Catálogo y Panel Lateral -->
+        ${this.ultimoCursoSeleccionado ? `
+          <div class="selected-course-banner" role="region" aria-label="Información detallada del horario asignado">
+            <div class="selected-course-banner-header">
+              <span class="badge-selected-course">📌 DETALLES DEL HORARIO ASIGNADO</span>
+              <button type="button" class="btn-close-banner" id="btn-close-course-detail" aria-label="Cerrar detalle de horario" title="Cerrar">✕</button>
+            </div>
+            <h3 class="selected-course-banner-title">
+              #${this.ultimoCursoSeleccionado.numero} - ${this.ultimoCursoSeleccionado.nombre} (${this.ultimoCursoSeleccionado.codigo})
+            </h3>
+            <div class="selected-course-banner-grid">
+              <div class="banner-info-item">
+                <span class="banner-info-icon" aria-hidden="true">📅</span>
+                <div>
+                  <span class="banner-info-label">Días y Horas</span>
+                  <strong class="banner-info-value">${this.ultimoCursoSeleccionado.diasHorario}</strong>
+                </div>
+              </div>
+              <div class="banner-info-item">
+                <span class="banner-info-icon" aria-hidden="true">🏢</span>
+                <div>
+                  <span class="banner-info-label">Sección y Turno</span>
+                  <strong class="banner-info-value">${this.ultimoCursoSeleccionado.seccion} (${this.ultimoCursoSeleccionado.turno.toUpperCase()})</strong>
+                </div>
+              </div>
+              <div class="banner-info-item">
+                <span class="banner-info-icon" aria-hidden="true">👨‍🏫</span>
+                <div>
+                  <span class="banner-info-label">Docente</span>
+                  <strong class="banner-info-value">${this.ultimoCursoSeleccionado.docente}</strong>
+                </div>
+              </div>
+              <div class="banner-info-item">
+                <span class="banner-info-icon" aria-hidden="true">📍</span>
+                <div>
+                  <span class="banner-info-label">Aula Asignada</span>
+                  <strong class="banner-info-value">${this.ultimoCursoSeleccionado.aula}</strong>
+                </div>
+              </div>
+              <div class="banner-info-item">
+                <span class="banner-info-icon" aria-hidden="true">🎓</span>
+                <div>
+                  <span class="banner-info-label">Créditos y Modalidad</span>
+                  <strong class="banner-info-value">${this.ultimoCursoSeleccionado.creditos} Créditos • ${this.ultimoCursoSeleccionado.modalidad}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
         <div class="matricula-layout">
           <!-- Listado de Asignaturas -->
           <div class="courses-grid" role="region" aria-label="Catálogo de asignaturas disponibles">
@@ -124,7 +174,10 @@ export class MatriculaView {
                 <article
                   class="course-card ${estaMatriculado ? 'enrolled' : ''}"
                   id="curso-card-${curso.numero}"
-                  tabindex="-1"
+                  tabindex="0"
+                  role="button"
+                  data-curso-id="${curso.numero}"
+                  aria-label="Curso número ${curso.numero}: ${curso.nombre}. Días y horario: ${curso.diasHorario}, sección ${curso.seccion}, docente ${curso.docente}, aula ${curso.aula}. Presione Enter para consultar o use el botón agregar."
                   aria-labelledby="curso-title-${curso.numero}"
                 >
                   <!-- Número destacado para comando de voz -->
@@ -195,9 +248,22 @@ export class MatriculaView {
           <!-- Panel Lateral: Horario Armado y Créditos -->
           <aside class="sticky-sidebar" aria-labelledby="sidebar-heading">
             <div class="enrolled-panel-card">
-              <h2 id="sidebar-heading" style="font-size: var(--font-xl); font-weight: 800; color: var(--text-primary);">
-                <span aria-hidden="true">📋</span> <span>Horario Armado</span>
-              </h2>
+              <div class="enrolled-panel-header-row">
+                <h2 id="sidebar-heading" style="font-size: var(--font-xl); font-weight: 800; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                  <span aria-hidden="true">📋</span> <span>Horario Armado</span>
+                </h2>
+                <button
+                  type="button"
+                  id="btn-narrar-composicion-horario"
+                  class="btn-util btn-listen-schedule"
+                  aria-label="Dictar cursos matriculados y composición del horario armado"
+                  data-descripcion="Dicta en voz alta los cursos inscritos, horario, docente, aula, créditos y el curso siguiente."
+                  title="Dictar cursos matriculados y composición"
+                  ${this.state.cursosMatriculados.length === 0 ? 'disabled style="opacity: 0.6; cursor: not-allowed;"' : ''}
+                >
+                  <span aria-hidden="true">🔊</span> <span>Dictar Cursos</span>
+                </button>
+              </div>
               
               <!-- Medidor de Créditos en Tiempo Real -->
               <div class="credits-meter-wrapper" role="region" aria-label="Balance de créditos">
@@ -228,23 +294,48 @@ export class MatriculaView {
                 </p>
               ` : `
                 <ul class="enrolled-courses-mini-list" role="list">
-                  ${this.state.cursosMatriculados.map(c => `
-                    <li class="enrolled-mini-item">
-                      <div>
-                        <strong>#${c.numero} ${c.nombre}</strong>
-                        <div style="font-size: var(--font-sm); color: var(--text-secondary);">
-                          ${c.creditos} Créditos • ${c.diasHorario}
+                  ${this.state.cursosMatriculados.map((c, idx) => `
+                    <li
+                      class="enrolled-mini-item ${this.ultimoCursoSeleccionado && this.ultimoCursoSeleccionado.id === c.id ? 'active-enrolled-item' : ''}"
+                      data-enrolled-id="${c.id}"
+                      tabindex="0"
+                      role="button"
+                      aria-label="Asignatura ${idx + 1}: ${c.nombre}, ${c.creditos} créditos. Presione Enter o haga clic para ver su composición y el siguiente curso."
+                    >
+                      <div class="enrolled-mini-header">
+                        <strong class="enrolled-mini-title">#${c.numero} ${c.nombre}</strong>
+                        <div class="enrolled-mini-actions">
+                          <span class="badge-mini-cr">${c.creditos} Cr.</span>
+                          <button
+                            type="button"
+                            class="btn-remove-mini"
+                            data-action="quitar"
+                            data-id="${c.id}"
+                            aria-label="Eliminar curso ${c.nombre} del horario"
+                            title="Quitar curso"
+                          >
+                            <span aria-hidden="true">✕</span>
+                          </button>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        class="btn-remove-mini"
-                        data-action="quitar"
-                        data-id="${c.id}"
-                        aria-label="Eliminar curso ${c.nombre} del horario"
-                      >
-                        ✕
-                      </button>
+                      <div class="enrolled-mini-body">
+                        <div class="enrolled-mini-row">
+                          <span class="mini-icon" aria-hidden="true">📅</span>
+                          <span><strong>Horario:</strong> ${c.diasHorario}</span>
+                        </div>
+                        <div class="enrolled-mini-row">
+                          <span class="mini-icon" aria-hidden="true">🏢</span>
+                          <span><strong>Sección:</strong> ${c.seccion} (${c.turno.toUpperCase()})</span>
+                        </div>
+                        <div class="enrolled-mini-row">
+                          <span class="mini-icon" aria-hidden="true">👨‍🏫</span>
+                          <span><strong>Docente:</strong> ${c.docente}</span>
+                        </div>
+                        <div class="enrolled-mini-row">
+                          <span class="mini-icon" aria-hidden="true">📍</span>
+                          <span><strong>Aula:</strong> ${c.aula}</span>
+                        </div>
+                      </div>
                     </li>
                   `).join("")}
                 </ul>
@@ -278,9 +369,11 @@ export class MatriculaView {
                   id="btn-read-screen"
                   class="btn-secondary"
                   style="width: 100%; justify-content: center; font-size: var(--font-sm);"
-                  aria-label="Leer pantalla en voz alta"
+                  aria-label="Dictar cursos matriculados y resumen de pantalla en voz alta"
+                  data-descripcion="Dicta los cursos agregados y el balance de créditos del horario armado."
+                  title="Dictar cursos matriculados"
                 >
-                  <span aria-hidden="true">📖</span> <span>Leer Resumen de Pantalla</span>
+                  <span aria-hidden="true">📖</span> <span>Dictar Cursos Matriculados</span>
                 </button>
               </div>
             </div>
@@ -333,6 +426,32 @@ export class MatriculaView {
       });
     }
 
+    // Botón Escuchar Composición Completa del Horario Armado
+    const btnComposicion = document.getElementById("btn-narrar-composicion-horario");
+    if (btnComposicion) {
+      btnComposicion.addEventListener("click", () => {
+        this.narrarComposicionHorario();
+      });
+    }
+
+    // Selección de curso del Horario Armado para mostrar y narrar su composición y siguiente curso
+    this.container.querySelectorAll(".enrolled-mini-item").forEach(item => {
+      item.addEventListener("click", (e) => {
+        if (e.target.closest(".btn-remove-mini")) return;
+        const id = parseInt(item.getAttribute("data-enrolled-id"), 10);
+        this.narrarItemComposicion(id);
+      });
+
+      item.addEventListener("keydown", (e) => {
+        if (e.target !== item) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const id = parseInt(item.getAttribute("data-enrolled-id"), 10);
+          this.narrarItemComposicion(id);
+        }
+      });
+    });
+
     // Botón Ver Horario
     const btnVerHorario = document.getElementById("btn-view-schedule");
     if (btnVerHorario) {
@@ -362,6 +481,37 @@ export class MatriculaView {
     if (btnReplayWelcome) {
       btnReplayWelcome.addEventListener("click", () => {
         this.narrarBienvenidaIngreso();
+      });
+    }
+
+    // Clic o pulsación sobre cualquier tarjeta de curso para consultar horario y detalles completos
+    this.container.querySelectorAll(".course-card").forEach(card => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        const id = card.getAttribute("data-curso-id");
+        if (id) {
+          this.consultarCurso(parseInt(id, 10));
+        }
+      });
+
+      card.addEventListener("keydown", (e) => {
+        if (e.target !== card) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const id = card.getAttribute("data-curso-id");
+          if (id) {
+            this.consultarCurso(parseInt(id, 10));
+          }
+        }
+      });
+    });
+
+    // Botón para cerrar banner de detalle de curso
+    const btnCloseDetail = document.getElementById("btn-close-course-detail");
+    if (btnCloseDetail) {
+      btnCloseDetail.addEventListener("click", () => {
+        this.ultimoCursoSeleccionado = null;
+        this.render();
       });
     }
 
@@ -431,6 +581,7 @@ export class MatriculaView {
 
     // Todo correcto: Agregar curso
     this.conflictoActual = null;
+    this.ultimoCursoSeleccionado = curso;
     this.state.cursosMatriculados.push(curso);
     accessibilityManager.playEarcon("success");
     const nuevosCreditos = this.calcularTotalCreditos();
@@ -442,11 +593,13 @@ export class MatriculaView {
     if (card) {
       accessibilityManager.setFocus(card, true);
       card.classList.add("highlight-card");
-      setTimeout(() => card.classList.remove("highlight-card"), 3000);
+      setTimeout(() => card.classList.remove("highlight-card"), 3500);
     }
 
-    accessibilityManager.announcePolite(`Curso ${curso.nombre} agregado. Total: ${nuevosCreditos} créditos.`);
-    speechSynthesisManager.speak(`Curso ${curso.numero}, ${curso.nombre}, agregado. Tienes ${nuevosCreditos} créditos.`, true);
+    // Narración detallada completa: Horario, días, sección, docente y aula asignada
+    const detalleLocucion = `Curso ${curso.nombre} agregado. Días y horario: ${curso.diasHorario}. Sección: ${curso.seccion}, turno ${curso.turno}. Docente: ${curso.docente}. Aula: ${curso.aula}. Tienes ${nuevosCreditos} de ${ESTUDIANTE.creditosMaximos} créditos seleccionados.`;
+    accessibilityManager.announcePolite(detalleLocucion);
+    speechSynthesisManager.speak(detalleLocucion, true);
   }
 
   quitarCurso(identificador) {
@@ -466,6 +619,9 @@ export class MatriculaView {
 
     const [cursoRemovido] = this.state.cursosMatriculados.splice(cursoIndex, 1);
     this.conflictoActual = null;
+    if (this.ultimoCursoSeleccionado && this.ultimoCursoSeleccionado.id === cursoRemovido.id) {
+      this.ultimoCursoSeleccionado = null;
+    }
     accessibilityManager.playEarcon("cancel");
     const nuevosCreditos = this.calcularTotalCreditos();
 
@@ -478,7 +634,7 @@ export class MatriculaView {
     }
 
     accessibilityManager.announcePolite(`Curso ${cursoRemovido.nombre} retirado. Total: ${nuevosCreditos} créditos.`);
-    speechSynthesisManager.speak(`Curso ${cursoRemovido.nombre} retirado. Te quedan ${nuevosCreditos} créditos.`, true);
+    speechSynthesisManager.speak(`Curso ${cursoRemovido.nombre} retirado de tu horario. Te quedan ${nuevosCreditos} créditos.`, true);
   }
 
   setFiltroTurno(turno) {
@@ -561,6 +717,8 @@ export class MatriculaView {
       return;
     }
 
+    this.ultimoCursoSeleccionado = curso;
+    this.render();
     accessibilityManager.playEarcon("listen");
 
     // Resaltar visualmente la tarjeta del curso, enfocar y hacer scroll accesible
@@ -568,27 +726,87 @@ export class MatriculaView {
     if (card) {
       accessibilityManager.setFocus(card, true);
       card.classList.add("highlight-card");
-      setTimeout(() => card.classList.remove("highlight-card"), 3000);
+      setTimeout(() => card.classList.remove("highlight-card"), 3500);
     }
 
     const estaMatriculado = this.state.cursosMatriculados.some(c => c.id === curso.id);
 
-    let mensaje = `Curso ${curso.numero}: ${curso.nombre}, ${curso.creditos} créditos, turno ${curso.turno}, aula ${curso.aula}. `;
+    // Narración detallada completa: Horario, días, sección, docente y aula asignada
+    let mensaje = `Curso ${curso.numero}: ${curso.nombre}. Días y horario: ${curso.diasHorario}. Sección: ${curso.seccion}, turno ${curso.turno}. Docente: ${curso.docente}. Aula: ${curso.aula}. Valor: ${curso.creditos} créditos. `;
     if (estaMatriculado) {
-      mensaje += `Ya está en tu horario armado.`;
+      mensaje += `Ya está agregado en tu horario armado.`;
     } else {
-      mensaje += `Diga 'agrega ${curso.numero}' para inscribirlo.`;
+      mensaje += `Presione Agregar o diga 'agrega ${curso.numero}' para inscribirlo.`;
     }
 
     speechSynthesisManager.speak(mensaje, true);
-    accessibilityManager.announceAssertive(`Curso #${curso.numero}: ${curso.nombre}. ${curso.creditos} créditos.`);
+    accessibilityManager.announceAssertive(mensaje);
   }
 
   narrarResumenPantalla() {
-    const total = this.calcularTotalCreditos();
-    const count = this.state.cursosMatriculados.length;
-    let mensaje = `Tienes ${count} asignaturas con ${total} créditos. Diga 'agrega' seguido del número de curso del 1 al 6.`;
+    this.narrarComposicionHorario();
+  }
+
+  /**
+   * Narra la composición secuencial completa del horario armado y créditos
+   */
+  narrarComposicionHorario() {
+    if (this.state.cursosMatriculados.length === 0) {
+      accessibilityManager.playEarcon("error");
+      speechSynthesisManager.speak("Tu horario armado no tiene cursos aún. Agrega una materia diciendo 'agrega' y el número de curso.", true);
+      return;
+    }
+
+    accessibilityManager.suppressFocusReader = true;
+    accessibilityManager.isNavigatingWithKeyboard = false;
+
+    this.ultimoCursoSeleccionado = this.state.cursosMatriculados[0];
+    this.render();
+
+    accessibilityManager.playEarcon("listen");
+    const narracion = speechSynthesisManager.generarNarracionHorario(this.state.cursosMatriculados);
+    speechSynthesisManager.speak(narracion, true);
+    accessibilityManager.announceAssertive(narracion);
+
+    setTimeout(() => {
+      accessibilityManager.suppressFocusReader = false;
+    }, 600);
+  }
+
+  /**
+   * Muestra y narra la composición de un curso específico del horario armado,
+   * indicando su costo en créditos y el siguiente curso en la lista.
+   * @param {number} cursoId
+   */
+  narrarItemComposicion(cursoId) {
+    const idx = this.state.cursosMatriculados.findIndex(c => c.id === cursoId);
+    if (idx === -1) return;
+
+    accessibilityManager.suppressFocusReader = true;
+    accessibilityManager.isNavigatingWithKeyboard = false;
+
+    const curso = this.state.cursosMatriculados[idx];
+    this.ultimoCursoSeleccionado = curso;
+    this.render();
+
+    const siguienteCurso = this.state.cursosMatriculados[idx + 1];
+    const totalCreditos = this.calcularTotalCreditos();
+
+    let mensaje = `Asignatura ${idx + 1}: ${curso.nombre}, cuesta ${curso.creditos} créditos. Horario: ${curso.diasHorario}. Sección: ${curso.seccion}, turno ${curso.turno}. Docente: ${curso.docente}. Aula: ${curso.aula}.`;
+
+    if (siguienteCurso) {
+      mensaje += ` Siguiente curso: ${siguienteCurso.nombre}, que costaría ${siguienteCurso.creditos} créditos.`;
+    } else {
+      mensaje += ` Este es el último curso de tu horario armado. Total acumulado: ${totalCreditos} de 22 créditos.`;
+    }
+
+    accessibilityManager.playEarcon("listen");
     speechSynthesisManager.speak(mensaje, true);
+    accessibilityManager.announceAssertive(mensaje);
+
+    setTimeout(() => {
+      accessibilityManager.suppressFocusReader = false;
+    }, 600);
   }
 
   handleVoiceCommand(action, payload) {
@@ -607,6 +825,8 @@ export class MatriculaView {
       this.narrarResumenPantalla();
     } else if (action === "VER_CREDITOS") {
       this.narrarCreditos();
+    } else if (action === "NARRAR_HORARIO_ARMADO") {
+      this.narrarComposicionHorario();
     } else if (action === "NARRAR_OPCIONES") {
       this.narrarOpciones();
     } else if (action === "VER_HORARIO") {

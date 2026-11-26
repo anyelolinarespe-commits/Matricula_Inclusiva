@@ -105,9 +105,12 @@ export class HorarioView {
 
         <!-- 1. Visualización: Grilla Semanal Visual de Alto Contraste -->
         <div class="schedule-grid-wrapper" role="region" aria-label="Grilla Gráfica Semanal de Alto Contraste" tabindex="-1">
-          <h2 style="font-size: var(--font-lg); font-weight: 800; margin-bottom: 1rem; color: var(--text-primary);">
+          <h2 style="font-size: var(--font-lg); font-weight: 800; margin-bottom: 0.75rem; color: var(--text-primary);">
             <span aria-hidden="true">📊</span> <span>Grilla Semanal Visual</span>
           </h2>
+          <div class="mobile-scroll-hint" aria-hidden="true">
+            👈 Deslice horizontalmente para ver todos los días o examine el itinerario lineal abajo 👇
+          </div>
           <table class="schedule-grid-table" aria-label="Tabla de distribución horaria de lunes a sábado">
             <thead>
               <tr>
@@ -239,11 +242,16 @@ export class HorarioView {
   }
 
   autoNarrarHorarioCompleto() {
-    const btn = document.getElementById("btn-narrar-todo");
-    if (btn) accessibilityManager.setFocus(btn, true);
+    accessibilityManager.suppressFocusReader = true;
+    accessibilityManager.isNavigatingWithKeyboard = false;
 
     const texto = speechSynthesisManager.generarNarracionHorario(this.state.cursosMatriculados);
+    accessibilityManager.playEarcon("listen");
     speechSynthesisManager.speak(texto, true);
+
+    setTimeout(() => {
+      accessibilityManager.suppressFocusReader = false;
+    }, 600);
   }
 
   narrarDia(dia) {
@@ -329,6 +337,47 @@ export class HorarioView {
         this.descargarTextoAccesible();
       });
     }
+
+    // Clic o interacción con las celdas y listas del horario para narrar curso y siguiente curso
+    this.container.querySelectorAll(".schedule-cell-block, .linear-course-item").forEach(el => {
+      el.style.cursor = "pointer";
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("role", "button");
+      el.setAttribute("title", "Presione Enter o haga clic para escuchar detalles y siguiente curso");
+
+      const narrarCursoBloque = () => {
+        accessibilityManager.setFocus(el, true);
+        const nameText = el.querySelector(".cell-course-name")?.textContent || el.textContent;
+        const matchingCurso = this.state.cursosMatriculados.find(c => 
+          nameText.includes(c.nombre) || c.nombre.includes(nameText.trim()) || nameText.includes(c.codigo)
+        );
+        if (!matchingCurso) return;
+
+        const idx = this.state.cursosMatriculados.findIndex(c => c.id === matchingCurso.id);
+        const siguiente = this.state.cursosMatriculados[idx + 1];
+        const totalCreditos = this.state.cursosMatriculados.reduce((acc, c) => acc + c.creditos, 0);
+
+        let mensaje = `Asignatura ${idx + 1}: ${matchingCurso.nombre}, cuesta ${matchingCurso.creditos} créditos. Horario: ${matchingCurso.diasHorario}. Sección: ${matchingCurso.seccion}, turno ${matchingCurso.turno}. Docente: ${matchingCurso.docente}. Aula: ${matchingCurso.aula}.`;
+
+        if (siguiente) {
+          mensaje += ` Siguiente curso: ${siguiente.nombre}, que costaría ${siguiente.creditos} créditos.`;
+        } else {
+          mensaje += ` Este es el último curso de tu horario consolidado. Total: ${totalCreditos} de 22 créditos.`;
+        }
+
+        accessibilityManager.playEarcon("listen");
+        speechSynthesisManager.speak(mensaje, true);
+        accessibilityManager.announceAssertive(mensaje);
+      };
+
+      el.addEventListener("click", narrarCursoBloque);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          narrarCursoBloque();
+        }
+      });
+    });
   }
 
   descargarPDF() {
@@ -377,7 +426,7 @@ export class HorarioView {
   }
 
   handleVoiceCommand(action, payload) {
-    if (action === "NARRAR_TODO") {
+    if (action === "NARRAR_TODO" || action === "NARRAR_HORARIO_ARMADO") {
       this.autoNarrarHorarioCompleto();
     } else if (action === "NARRAR_DIA") {
       this.narrarDia(payload);

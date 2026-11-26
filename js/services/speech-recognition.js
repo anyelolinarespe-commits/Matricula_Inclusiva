@@ -217,9 +217,88 @@ class SpeechRecognitionManager {
       return;
     }
 
-    if (cleanText.includes("activar voz") || cleanText.includes("encender voz")) {
+    if (cleanText.includes("activar voz") || cleanText.includes("encender voz") || cleanText.includes("desmutear") || cleanText.includes("desactivar silencio")) {
+      if (window.speechSynthesis && window.speechSynthesis.paused) {
+        try { window.speechSynthesis.resume(); } catch (e) {}
+      }
       speechSynthesisManager.isEnabled = true;
+      speechSynthesisManager.updateSpeedUI();
       speechSynthesisManager.speak("Voz del sistema reactivada.", true);
+      return;
+    }
+
+    // Regulación de velocidad del habla (WCAG 2.1 AAA)
+    if (
+      cleanText.includes("voz lenta") ||
+      cleanText.includes("habla más lento") ||
+      cleanText.includes("habla despacio") ||
+      cleanText.includes("velocidad lenta") ||
+      cleanText === "más lento" ||
+      cleanText === "lento"
+    ) {
+      speechSynthesisManager.setSpeed(0.8, true);
+      return;
+    }
+
+    if (
+      cleanText.includes("voz normal") ||
+      cleanText.includes("velocidad normal") ||
+      cleanText.includes("habla normal") ||
+      cleanText === "normal"
+    ) {
+      speechSynthesisManager.setSpeed(1.0, true);
+      return;
+    }
+
+    if (
+      cleanText.includes("voz rápida") ||
+      cleanText.includes("voz rapida") ||
+      cleanText.includes("habla más rápido") ||
+      cleanText.includes("habla más rapido") ||
+      cleanText.includes("velocidad rápida") ||
+      cleanText.includes("velocidad rapida") ||
+      cleanText === "más rápido" ||
+      cleanText === "más rapido" ||
+      cleanText === "rápido" ||
+      cleanText === "rapido"
+    ) {
+      speechSynthesisManager.setSpeed(1.25, true);
+      return;
+    }
+
+    if (
+      cleanText.includes("voz 1.5") ||
+      cleanText.includes("velocidad 1.5") ||
+      cleanText.includes("uno punto cinco") ||
+      cleanText.includes("muy rápida") ||
+      cleanText.includes("muy rapida")
+    ) {
+      speechSynthesisManager.setSpeed(1.5, true);
+      return;
+    }
+
+    if (
+      cleanText.includes("voz 2") ||
+      cleanText.includes("velocidad 2") ||
+      cleanText.includes("x2") ||
+      cleanText.includes("por 2") ||
+      cleanText.includes("dos x") ||
+      cleanText.includes("velocidad doble") ||
+      cleanText.includes("velocidad máxima") ||
+      cleanText.includes("velocidad maxima") ||
+      cleanText === "doble"
+    ) {
+      speechSynthesisManager.setSpeed(2.0, true);
+      return;
+    }
+
+    if (
+      cleanText.includes("cambiar velocidad") ||
+      cleanText.includes("alternar velocidad") ||
+      cleanText.includes("velocidad de voz") ||
+      cleanText.includes("velocidad de la voz")
+    ) {
+      speechSynthesisManager.cycleSpeed();
       return;
     }
 
@@ -280,6 +359,24 @@ class SpeechRecognitionManager {
       cleanText === "cerrar ayuda"
     ) {
       this.dispatchCommand("CERRAR_AYUDA");
+      return;
+    }
+
+    if (cleanText.includes("abrir guía") || cleanText.includes("mostrar guía") || cleanText.includes("expandir guía") || cleanText.includes("abrir guia") || cleanText.includes("mostrar guia")) {
+      const guideContent = document.getElementById("help-guide-content");
+      const btnGuide = document.getElementById("btn-toggle-guide-collapse");
+      if (guideContent && guideContent.style.display === "none" && btnGuide) {
+        btnGuide.click();
+      }
+      return;
+    }
+
+    if (cleanText.includes("cerrar guía") || cleanText.includes("ocultar guía") || cleanText.includes("colapsar guía") || cleanText.includes("cerrar guia") || cleanText.includes("ocultar guia")) {
+      const guideContent = document.getElementById("help-guide-content");
+      const btnGuide = document.getElementById("btn-toggle-guide-collapse");
+      if (guideContent && guideContent.style.display !== "none" && btnGuide) {
+        btnGuide.click();
+      }
       return;
     }
 
@@ -431,6 +528,12 @@ class SpeechRecognitionManager {
       return;
     }
 
+    if (cleanText.includes("ajustes") || cleanText.includes("opciones de texto") || cleanText.includes("abrir ajustes")) {
+      const btn = document.getElementById("btn-toggle-quick-tools");
+      if (btn) btn.click();
+      return;
+    }
+
     if (cleanText.includes("alto contraste") || cleanText.includes("cambiar contraste")) {
       accessibilityManager.toggleHighContrast();
       return;
@@ -465,6 +568,23 @@ class SpeechRecognitionManager {
 
     // 2. Comandos en Pantalla 1: Login
     if (this.currentView === "login") {
+      // Explicación guiada del programa
+      if (
+        cleanText.includes("explicar programa") ||
+        cleanText.includes("explicar sistema") ||
+        cleanText.includes("cómo funciona") ||
+        cleanText.includes("como funciona") ||
+        cleanText.includes("cómo es el programa") ||
+        cleanText.includes("como es el programa") ||
+        cleanText.includes("explicación") ||
+        cleanText.includes("explicacion") ||
+        cleanText.includes("bienvenida") ||
+        cleanText.includes("instrucciones de inicio")
+      ) {
+        this.dispatchCommand("EXPLICAR_PROGRAMA");
+        return;
+      }
+
       // Navegación de foco por voz (Accesibilidad motriz)
       if (cleanText.includes("ir a código") || cleanText.includes("ir a codigo") || cleanText === "código" || cleanText === "codigo") {
         this.dispatchCommand("ENFOCAR_CODIGO");
@@ -604,6 +724,29 @@ class SpeechRecognitionManager {
         return;
       }
 
+      // Consultar y narrar la composición del horario armado
+      if (
+        cleanText.includes("dictar cursos") ||
+        cleanText.includes("dictar cursos matriculados") ||
+        cleanText.includes("dictar horario") ||
+        cleanText.includes("dictar asignaturas") ||
+        cleanText.includes("composición del horario") ||
+        cleanText.includes("composicion del horario") ||
+        cleanText.includes("composición") ||
+        cleanText.includes("composicion") ||
+        cleanText.includes("horario armado") ||
+        cleanText.includes("mi horario armado") ||
+        cleanText.includes("leer horario armado") ||
+        cleanText.includes("narrar horario armado") ||
+        cleanText.includes("escuchar horario armado") ||
+        cleanText.includes("escuchar composición") ||
+        cleanText.includes("narrar composición") ||
+        cleanText === "horario armado"
+      ) {
+        this.dispatchCommand("NARRAR_HORARIO_ARMADO");
+        return;
+      }
+
       if (cleanText.includes("ver horario") || cleanText.includes("ir al horario") || cleanText.includes("abrir horario") || cleanText.includes("mostrar horario")) {
         this.dispatchCommand("VER_HORARIO");
         return;
@@ -617,7 +760,16 @@ class SpeechRecognitionManager {
 
     // 4. Comandos en Pantalla 3: Horario Consolidado
     if (this.currentView === "horario") {
-      if (cleanText.includes("narrar todo") || cleanText.includes("leer todo") || cleanText.includes("narrar horario") || cleanText.includes("leer horario") || cleanText.includes("reproducir")) {
+      if (
+        cleanText.includes("narrar todo") ||
+        cleanText.includes("leer todo") ||
+        cleanText.includes("narrar horario") ||
+        cleanText.includes("leer horario") ||
+        cleanText.includes("composición") ||
+        cleanText.includes("composicion") ||
+        cleanText.includes("horario armado") ||
+        cleanText.includes("reproducir")
+      ) {
         this.dispatchCommand("NARRAR_TODO");
         return;
       }
@@ -805,7 +957,18 @@ class SpeechRecognitionManager {
       indicator.className = `pulse-indicator ${state}`;
     }
     if (statusText) {
-      statusText.textContent = text;
+      let shortText = text;
+      if (text.includes("Escuchando")) shortText = "Escuchando";
+      else if (text.includes("Silenciado")) shortText = "Silenciado";
+      else if (text.includes("Procesando")) shortText = "Procesando...";
+      else if (text.includes("bloqueado")) shortText = "Bloqueado";
+      else if (text.includes("hablando")) shortText = "Hablando...";
+      else if (text.length > 14) shortText = text.substring(0, 11) + "...";
+
+      statusText.innerHTML = `
+        <span class="status-text-full">${text}</span>
+        <span class="status-text-short">${shortText}</span>
+      `;
     }
   }
 
@@ -821,8 +984,8 @@ class SpeechRecognitionManager {
     if (btn) {
       btn.setAttribute("aria-pressed", this.isActive ? "true" : "false");
       btn.innerHTML = this.isActive
-        ? `🎙️ <span>Asistente: ACTIVO</span>`
-        : `🛑 <span>Asistente: APAGADO</span>`;
+        ? `<span aria-hidden="true">🎙️</span> <span class="assistant-label-full">Asistente: ACTIVO</span><span class="assistant-label-short">Asistente</span>`
+        : `<span aria-hidden="true">🛑</span> <span class="assistant-label-full">Asistente: APAGADO</span><span class="assistant-label-short">Apagado</span>`;
     }
   }
 

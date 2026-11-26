@@ -13,6 +13,8 @@ class AccessibilityManager {
     this.audioCtx = null;
     this.focusReadTimeout = null;
     this.isFocusReaderEnabled = true;
+    this.isNavigatingWithKeyboard = false;
+    this.suppressFocusReader = false;
 
     this.init();
   }
@@ -96,6 +98,14 @@ class AccessibilityManager {
         gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
         osc.start(now);
         osc.stop(now + 0.15);
+      } else if (type === "nav") {
+        // Tono suave armónico de navegación y apertura de diálogo modal
+        osc.frequency.setValueAtTime(349.23, now);
+        osc.frequency.exponentialRampToValueAtTime(523.25, now + 0.12);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+        osc.start(now);
+        osc.stop(now + 0.12);
       }
     } catch (e) {
       console.warn("Audio Context Earcon no permitido aún por el navegador:", e);
@@ -188,8 +198,8 @@ class AccessibilityManager {
     if (contrastBtn) {
       contrastBtn.setAttribute("aria-pressed", enable ? "true" : "false");
       contrastBtn.innerHTML = enable
-        ? '<span aria-hidden="true">☀️</span> <span>Contraste Estándar</span>'
-        : '<span aria-hidden="true">👁️</span> <span>Alto Contraste</span>';
+        ? '<span aria-hidden="true">☀️</span> <span class="btn-text-label">Contraste Estándar</span>'
+        : '<span aria-hidden="true">👁️</span> <span class="btn-text-label">Alto Contraste</span>';
     }
   }
 
@@ -229,6 +239,11 @@ class AccessibilityManager {
   setFocus(target, andScroll = true) {
     const element = typeof target === "string" ? document.getElementById(target) : target;
     if (element) {
+      this.suppressFocusReader = true;
+      if (this.focusReadTimeout) {
+        clearTimeout(this.focusReadTimeout);
+        this.focusReadTimeout = null;
+      }
       // Si el elemento no es interactivo por defecto, temporalmente tabindex=-1
       if (!element.hasAttribute("tabindex") && !["BUTTON", "A", "INPUT", "SELECT", "TEXTAREA"].includes(element.tagName)) {
         element.setAttribute("tabindex", "-1");
@@ -238,6 +253,9 @@ class AccessibilityManager {
       } catch (e) {
         element.focus();
       }
+      setTimeout(() => {
+        this.suppressFocusReader = false;
+      }, 400);
       if (andScroll && typeof element.scrollIntoView === "function") {
         element.scrollIntoView({ behavior: "smooth", block: "center" });
       }
@@ -332,6 +350,8 @@ class AccessibilityManager {
     let descripcion = "";
     if (el.getAttribute("data-descripcion")) {
       descripcion = el.getAttribute("data-descripcion").trim();
+    } else if (el.getAttribute("data-speak-command")) {
+      descripcion = el.getAttribute("data-speak-command").trim();
     } else if (el.getAttribute("data-ayuda")) {
       descripcion = el.getAttribute("data-ayuda").trim();
     } else if (el.getAttribute("aria-describedby")) {
@@ -345,6 +365,8 @@ class AccessibilityManager {
     let textoLectura = "";
     if (nombre && descripcion && nombre.toLowerCase().includes(descripcion.toLowerCase())) {
       textoLectura = `${rol}: ${nombre}`;
+    } else if (nombre && descripcion && descripcion.toLowerCase().includes(nombre.toLowerCase())) {
+      textoLectura = `${rol}: ${descripcion}`;
     } else if (nombre && descripcion) {
       textoLectura = `${rol}: ${nombre}. ${descripcion}`;
     } else if (nombre) {
@@ -362,20 +384,42 @@ class AccessibilityManager {
    * Configura la auto-lectura al navegar con teclado (Tabulador / focusin)
    */
   setupFocusReader() {
-    // Cancelar habla de inmediato cuando se presiona la tecla Tab (navegación rápida sin encolamiento)
+    // Detectar navegación por teclado explícita (Tab / Flechas)
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Tab") {
-        speechSynthesisManager.cancelImmediate();
+      if (e.key === "Tab" || e.key.startsWith("Arrow")) {
+        this.isNavigatingWithKeyboard = true;
+        if (e.key === "Tab") {
+          speechSynthesisManager.cancelImmediate();
+          if (this.focusReadTimeout) {
+            clearTimeout(this.focusReadTimeout);
+            this.focusReadTimeout = null;
+          }
+        }
+      } else if (e.key === "Enter" || e.key === " ") {
+        // Al presionar Enter o Espacio para accionar un botón, no re-leer foco para no cortar la acción
+        this.isNavigatingWithKeyboard = false;
         if (this.focusReadTimeout) {
           clearTimeout(this.focusReadTimeout);
           this.focusReadTimeout = null;
         }
       }
-    });
+    }, true);
+
+    // Al hacer clic o tocar con puntero/ratón, NO leer el botón enfocado porque se va a ejecutar su acción
+    window.addEventListener("pointerdown", () => {
+      this.isNavigatingWithKeyboard = false;
+      if (this.focusReadTimeout) {
+        clearTimeout(this.focusReadTimeout);
+        this.focusReadTimeout = null;
+      }
+    }, true);
 
     // Escuchar foco para auto-lectura
     document.addEventListener("focusin", (e) => {
       if (!this.isFocusReaderEnabled) return;
+      if (this.suppressFocusReader) return;
+      if (!this.isNavigatingWithKeyboard) return; // Solo narrar al tabular con teclado
+
       const target = e.target;
       if (!target || target === document.body || target === document.documentElement) return;
 
@@ -393,6 +437,7 @@ class AccessibilityManager {
 
       // Pequeño debounce (70ms) para evitar picos de audio al tabear rápidamente
       this.focusReadTimeout = setTimeout(() => {
+        if (this.suppressFocusReader || !this.isNavigatingWithKeyboard) return;
         const info = this.describeElement(target);
         if (info && info.textoLectura) {
           speechSynthesisManager.speak(info.textoLectura, true);
@@ -451,7 +496,14 @@ class AccessibilityManager {
       }, 1000);
     }
 
-    // 4. Sintetizar la voz en lenguaje natural
+    // 4. Asegurar que la voz esté habilitada y desbloqueada
+    if (window.speechSynthesis && window.speechSynthesis.paused) {
+      try { window.speechSynthesis.resume(); } catch (e) {}
+    }
+    speechSynthesisManager.isEnabled = true;
+    speechSynthesisManager.updateSpeedUI();
+
+    // 5. Sintetizar la voz en lenguaje natural
     speechSynthesisManager.speak(feedbackMsg, true);
   }
 }
